@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>درجات الأتمتة الصناعية | الجامعة التقنية الشمالية</title>
+<style>
+:root{color-scheme:light;--ink:#182f44;--muted:#657687;--blue:#15567a;--line:#dce4e9;--bg:#f5f8fa}
+*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
+main{max-width:640px;margin:0 auto;padding:42px 20px 48px}
+header{text-align:center;margin-bottom:26px}header p{margin:0;color:var(--muted);font-size:15px}header h1{font-size:25px;line-height:1.5;margin:17px 0 5px;font-weight:700}header .university{color:var(--ink);font-size:19px;font-weight:bold}
+.panel{background:white;padding:26px;border:1px solid var(--line);border-radius:16px;box-shadow:0 5px 20px #182f440a}
+label{display:block;font-size:14px;font-weight:bold;margin-bottom:8px}input{width:100%;font:inherit;border:1px solid #aebdca;border-radius:9px;padding:13px 12px;direction:ltr;text-align:left;color:var(--ink);background:white}input:focus{outline:3px solid #c7e6f5;border-color:var(--blue)}button{cursor:pointer;background:var(--blue);border:0;border-radius:9px;font:inherit;font-weight:bold;color:white;width:100%;padding:13px;margin-top:14px}button:hover{background:#104563}button:disabled{opacity:.65;cursor:wait}
+.message{margin:14px 0 0;color:#9e3939;font-size:14px}.message:empty{display:none}
+.result{margin-top:18px;border-top:1px solid var(--line);padding-top:18px}.student{font-size:19px;font-weight:bold;margin:0}.group{margin:1px 0 14px;color:var(--muted);font-size:13px}.scores{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.score{border:1px solid var(--line);border-radius:10px;padding:12px 14px}.score:last-child{grid-column:1/-1;background:#edf5f8;border-color:#c7dde8}.score span{display:block;color:var(--muted);font-size:13px}.score strong{font-size:26px;color:var(--ink);font-variant-numeric:tabular-nums}.score small{font-size:13px;color:var(--muted);margin-inline-start:6px}footer{margin-top:20px;text-align:center;color:var(--muted);font-size:12px}
+@media(max-width:420px){main{padding:25px 14px}.panel{padding:19px}header h1{font-size:22px}.score strong{font-size:23px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="university">الجامعة التقنية الشمالية</p>
+<p>الكلية التقنية الهندسية – الموصل</p>
+<h1>درجات مادة الأتمتة الصناعية</h1>
+<p>في العمليات الكيمياوية | 2026–2027</p>
+</header>
+<section class="panel">
+<form id="lookup">
+<label for="email">البريد الإلكتروني الجامعي</label>
+<input id="email" type="email" name="email" placeholder="student@ntu.edu.iq" autocomplete="email" spellcheck="false" autocapitalize="none" required>
+<button id="show" type="submit">عرض الدرجات</button>
+</form>
+<p id="message" class="message" role="status" aria-live="polite"></p>
+<section id="result" class="result" hidden aria-live="polite">
+<h2 class="student" id="name"></h2>
+<p class="group" id="group"></p>
+<div class="scores">
+<div class="score"><span>التقييم التكويني</span><strong id="course"></strong><small>من 40</small></div>
+<div class="score"><span>الامتحان النصفي (Mid)</span><strong id="mid"></strong><small>من 10</small></div>
+<div class="score"><span>الدرجة النهائية للسعي</span><strong id="total"></strong><small>من 50</small></div>
+</div>
+</section>
+</section>
+<footer>مادة الأتمتة الصناعية – العام الدراسي 2026–2027</footer>
+</main>
+<script>
+'use strict';
+const encoder=new TextEncoder();
+const decoder=new TextDecoder();
+const form=document.getElementById('lookup');
+const input=document.getElementById('email');
+const button=document.getElementById('show');
+const message=document.getElementById('message');
+const result=document.getElementById('result');
+let database;
+async function digest(s){return new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(s)));}
+function hex(bytes){return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');}
+function fromBase64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
+async function getRecords(){
+ if(!database){
+   const response=await fetch('./students.json',{cache:'no-store'});
+   if(!response.ok)throw new Error('data');
+   const loaded=await response.json();
+   if(loaded.version!==1||!loaded.records||typeof loaded.records!=='object')throw new Error('data');
+   database=loaded.records;
+ }
+ return database;
+}
+async function lookup(email){
+ const records=await getRecords();
+ const token=hex(await digest('ntu-grades-index-v1:'+email));
+ if(!Object.hasOwn(records,token))return null;
+ const encrypted=fromBase64(records[token]);
+ const key=await crypto.subtle.importKey('raw',await digest('ntu-grades-key-v1:'+email),'AES-GCM',false,['decrypt']);
+ const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:encrypted.slice(0,12)},key,encrypted.slice(12));
+ return JSON.parse(decoder.decode(data));
+}
+function showGrade(id,value){document.getElementById(id).textContent=value===null?'—':String(value);}
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ result.hidden=true;message.textContent='';
+ button.disabled=true;button.textContent='جارٍ البحث...';
+ try{
+   if(!window.isSecureContext||!globalThis.crypto?.subtle)throw new Error('https');
+   const email=input.value.trim().toLowerCase();
+   const student=await lookup(email);
+   if(!student){message.textContent='لم يتم العثور على نتيجة لهذا البريد الإلكتروني. تأكد من كتابته بشكل صحيح.';return;}
+   document.getElementById('name').textContent=student.name;
+   document.getElementById('group').textContent='الدراسة '+student.group;
+   showGrade('course',student.course);showGrade('mid',student.mid);showGrade('total',student.total);
+   result.hidden=false;
+ }catch(error){
+   message.textContent=error.message==='https'?'افتح الموقع من رابط HTTPS.':'تعذر تحميل الدرجات حالياً. حاول مرة أخرى.';
+ }finally{button.disabled=false;button.textContent='عرض الدرجات';}
+});
+input.addEventListener('input',()=>{result.hidden=true;message.textContent='';});
+</script>
+</body>
+</html>
